@@ -1,0 +1,43 @@
+rules_version = '2';
+
+// Qlenza (customer) + Qlenza Partner shared rules for project qlenza-a9168.
+// Paste into Firebase console → Firestore Database → Rules → Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Existing customer app data: one private document per customer (unchanged behaviour).
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Registered professionals (written by the partner app, readable by signed-in users).
+    match /partners/{uid} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Shared bookings: the customer creates, a partner claims and progresses, either can read theirs.
+    match /bookings/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.customerUid == request.auth.uid
+        && request.resource.data.status == 'searching';
+
+      allow read: if request.auth != null && (
+        resource.data.status == 'searching'
+        || resource.data.customerUid == request.auth.uid
+        || resource.data.get('partnerId', '') == request.auth.uid
+      );
+
+      allow update: if request.auth != null && (
+        // the customer can update/cancel their own booking
+        resource.data.customerUid == request.auth.uid
+        // a partner can claim an open booking for themselves
+        || (resource.data.status == 'searching' && request.resource.data.partnerId == request.auth.uid)
+        // the assigned partner can progress it
+        || resource.data.get('partnerId', '') == request.auth.uid
+      );
+
+      allow delete: if false;
+    }
+  }
+}
